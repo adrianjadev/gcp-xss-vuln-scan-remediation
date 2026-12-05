@@ -1,0 +1,25 @@
+# Terraform local working directory and caches
+**/.terraform/*
+.terraform.lock.hcl
+
+# Terraform state files (never commit state)
+*.tfstate
+*.tfstate.*
+crash.log
+crash.*.log
+
+# Variable files that may contain project IDs or secrets
+*.tfvars
+*.tfvars.json
+!*.tfvars.example
+
+# GCP credentials & key material
+*.json
+*.pem
+*.key
+application_default_credentials.json
+
+# OS & editor artifacts
+.DS_Store
+.idea/
+.vscode/

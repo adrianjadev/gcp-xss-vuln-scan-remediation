@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+APP_DIR="/opt/cymbal-xss-demo"
+ARCHIVE_URL="${app_archive_url}"
+REMEDIATE_XSS="${remediate_xss}"
+APP_PORT="${app_port}"
+
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -y
+apt-get install -y --no-install-recommends python3-flask curl ca-certificates
+
+mkdir -p "$APP_DIR"
+cd "$APP_DIR"
+
+curl -fsSL "$ARCHIVE_URL" -o flask_code.tar
+tar -xvf flask_code.tar
+
+if [[ "$REMEDIATE_XSS" == "true" ]]; then
+  echo "[startup] Applying XSS output escaping remediation to app.py..."
+  python3 - <<'PYEOF'
+import pathlib, re, sys
+
+app_path = pathlib.Path("/opt/cymbal-xss-demo/app.py")
+content = app_path.read_text(encoding="utf-8")
+
+# Uncomment the html_escape_table escaping line and comment out the raw pass-through line,
+# preserving exact 2-space indentation as validated in Task 5 of the lab.
+patched, count1 = re.subn(
+    r'^#\s*(output_string\s*=\s*""\.join\(\[html_escape_table\.get\(c,\s*c\)\s*for\s*c\s*in\s*input_string\]\))',
+    r'  \1',
+    content,
+    flags=re.MULTILINE,
+)
+patched, count2 = re.subn(
+    r'^\s*(output_string\s*=\s*input_string)\s*$',
+    r'  # \1',
+    patched,
+    flags=re.MULTILINE,
+)
+
+if count1 != 1 or count2 != 1:
+    sys.stderr.write(f"ERROR: Expected 1 match each for XSS patch (got {count1}, {count2}).\n")
+    sys.exit(1)
+
+app_path.write_text(patched, encoding="utf-8")
+PYEOF
+  python3 -m py_compile "$APP_DIR/app.py"
+  echo "[startup] XSS remediation applied and syntax verified."
+else
+  echo "[startup] Running unpatched vulnerable baseline (remediate_xss=false)."
+fi
+
+cat <<EOF >/etc/systemd/system/cymbal-xss-demo.service
+[Unit]
+Description=Cymbal Bank Flask XSS Demo Application
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=$APP_DIR
+ExecStart=/usr/bin/python3 $APP_DIR/app.py
+Restart=on-failure
+RestartSec=3
+StandardOutput=append:/var/log/cymbal-xss-demo.log
+StandardError=append:/var/log/cymbal-xss-demo.log
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+systemctl daemon-reload
+systemctl enable --now cymbal-xss-demo.service
+
+# Wait until the Flask app responds with HTTP 200 locally
+for i in $(seq 1 15); do
+  if [[ "$(curl -s -o /dev/null -w '%%{http_code}' "http://127.0.0.1:$APP_PORT" || true)" == "200" ]]; then
+    echo "[startup] Flask app is healthy on port $APP_PORT."
+    exit 0
+  fi
+  sleep 2
+done
+
+echo "[startup] WARNING: Flask app did not return HTTP 200 within timeout; inspect /var/log/cymbal-xss-demo.log." >&2
+exit 1

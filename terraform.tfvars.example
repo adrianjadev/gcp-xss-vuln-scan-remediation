@@ -1,0 +1,10 @@
+project_id = "your-sandbox-gcp-project-id"
+region     = "us-central1"
+zone       = "us-central1-a"
+
+# Phase 1: Deploy vulnerable baseline for Web Security Scanner detection
+# Phase 2: Change to true and re-apply to rehydrate the VM with HTML escaping enabled
+remediate_xss = false
+
+# Optional: Enable if deploying into a custom VPC without default-allow-ssh
+enable_iap_ssh = false
